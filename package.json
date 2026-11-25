@@ -1,0 +1,16 @@
+{
+  "name": "trailmark-collector",
+  "version": "0.1.0",
+  "description": "Local Node collector for the Trailmark Chrome extension: receives events at localhost:4317 and shows them on a dashboard.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "collector": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

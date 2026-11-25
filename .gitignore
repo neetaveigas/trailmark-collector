@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Stored events, if the collector is later set to save them to a file
+data/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

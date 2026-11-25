@@ -1,0 +1,130 @@
+# trailmark-collector
+
+Local Node collector for the [Trailmark](https://github.com/neetaveigas/Trailmark--ChromeExten)
+Chrome extension. It receives events from the extension at
+`http://localhost:4317`, keeps the latest 200 plus running totals, and shows
+them on a dashboard. It also serves a manual test page.
+
+Everything runs on your own computer. The collector uses only Node built-ins
+(no Express or other packages) and sends nothing anywhere else.
+
+> **Status:** design stage (Milestone 1). This repository was split out of the
+> extension repository (issue
+> [#8](https://github.com/neetaveigas/Trailmark--ChromeExten/issues/8)). The
+> server code, dashboard, test page and tests are written on day 3 of the plan.
+> The design is in the extension repository's
+> [DESIGN.md](https://github.com/neetaveigas/Trailmark--ChromeExten/blob/main/DESIGN.md).
+
+## Install and start
+
+Requirements: Node 18 or newer. There are no packages to install.
+
+```sh
+git clone https://github.com/neetaveigas/trailmark-collector.git
+cd trailmark-collector
+npm start            # or: npm run collector
+```
+
+The collector starts at <http://localhost:4317>. Stop it with `Ctrl+C`.
+
+Clone this repository **next to** the extension repository (same parent
+folder). The extension's own `npm run collector` then starts this collector
+with `npm --prefix ../trailmark-collector start`.
+
+Run the tests (no browser needed):
+
+```sh
+npm test
+```
+
+## Endpoints
+
+| Request | Response |
+| --- | --- |
+| `POST /events` with `Content-Type: application/json` and one event as the body | `204 No Content` when the event is stored |
+| `POST /events` whose `Content-Type` is not `application/json` (or is missing) | `415 Unsupported Media Type`; nothing stored |
+| `POST /events` with invalid JSON, or missing `event`, `siteKey` or `collectedAt` | `400 Bad Request`; nothing stored |
+| `POST /events` with a body larger than 64 KB | `413 Payload Too Large`; nothing stored |
+| `GET /events` | Latest 200 events, newest first, as JSON |
+| `GET /summary` | Running totals of every stored event, as JSON (below) |
+| `GET /` | Dashboard: tables of the latest events and the totals |
+| `GET /test` | Manual test page: buttons, a long scroll area, a text field and a password field |
+| Anything else | `404 Not Found` |
+
+Error responses have a JSON body `{ "error": "<short reason>" }`.
+
+**Security rules:**
+- No response sends CORS headers. That, plus the `application/json`-only
+  rule for `POST /events`, stops other websites from posting fake events or
+  reading your event log.
+- The dashboard page is fixed HTML. Its script fetches `/events` and
+  `/summary` and builds the tables with `textContent`, never `innerHTML`.
+- The dashboard is served with `Content-Security-Policy: default-src 'self'`.
+- Every response sets `X-Content-Type-Options: nosniff`.
+
+`GET /summary` example:
+
+```json
+{
+  "totalEvents": 1234,
+  "countsByEvent": [{ "event": "tmClick", "count": 812 }],
+  "dwellMsByHostname": [{ "hostname": "example.com", "dwellMs": 523000 }],
+  "restrictedDwellMs": 41000
+}
+```
+
+The totals count every event received since the collector started, not just
+the latest 200. Events and totals are kept in memory and reset when the
+collector restarts.
+
+## Event fields the collector expects
+
+The event format is the **contract** between this repository and the
+extension. The full definition is in
+[DESIGN.md section 4](https://github.com/neetaveigas/Trailmark--ChromeExten/blob/main/DESIGN.md#4-event-contract-between-the-two-repositories)
+in the extension repository. This is a summary of **contract version 1**.
+
+**Required by the collector** (otherwise `400`): `event` (string), `siteKey`
+(string), `collectedAt` (ISO date string).
+
+**Common fields on every event:**
+
+| Field | Meaning |
+| --- | --- |
+| `event` | Event name, such as `tmClick` |
+| `siteKey` | 22-character tenant key |
+| `installId` | Random UUID, stable for one extension install |
+| `browserSessionId` | Random UUID for the current browser session |
+| `collectedAt` | When the event happened (ISO format) |
+| `sentAt` | When the extension sent it (ISO format) |
+| `source` | `page` or `worker` |
+
+**Event-specific fields:**
+
+| Event | Fields |
+| --- | --- |
+| `tmPageView` | `path` (no query or fragment), `referrerHostname` (optional) |
+| `tmClick` | `tag`, `id`, `name`, `class`, `type` (each optional); never text or values |
+| `tmScroll` | `direction` (`up`/`down`), `duration`, `startPosition`, `endPosition` |
+| `tmTypingBurst` | `keyCount`, `duration`; never which keys |
+| `tmTabActivated` | `tabId`; `hostname` or `restricted: true`; `previousTabId`, `previousDwellMs`, and `previousHostname` or `previousRestricted: true` (previous-tab fields omitted on the first activation) |
+| `tmTabClosed` | `tabId`; `hostname` or `restricted: true` |
+| `tmBrowserBlur`, `tmBrowserFocus` | Common fields only |
+
+No event ever contains a full URL, query string, page text, typed text, key
+values, password data, or a tab title.
+
+The collector checks only the three required fields and stores events as
+received, so it does not reject unknown event names or extra fields.
+
+### Keeping the two repositories in agreement
+
+`test/fixtures/contract-examples.json` holds one valid example of every
+event type. An identical copy lives in the extension repository. This
+repository's tests check that the collector accepts every example, and the
+extension's tests check that it builds events with exactly these fields.
+
+To change the contract:
+1. Update DESIGN.md section 4.
+2. Bump `contractVersion`.
+3. Update the fixture file in both repositories on the same day.
