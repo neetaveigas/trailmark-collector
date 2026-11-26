@@ -98,15 +98,16 @@ in the extension repository. This is a summary of **contract version 1**.
 | `collectedAt` | When the event happened (ISO format) |
 | `sentAt` | When the extension sent it (ISO format) |
 | `source` | `page` or `worker` |
+| `hostname` | **Page events only** (`source: "page"`): hostname of the page, such as `example.com`; never the full address |
 
 **Event-specific fields:**
 
 | Event | Fields |
 | --- | --- |
-| `tmPageView` | `path` (no query or fragment), `referrerHostname` (optional) |
-| `tmClick` | `tag`, `id`, `name`, `class`, `type` (each optional); never text or values |
-| `tmScroll` | `direction` (`up`/`down`), `duration`, `startPosition`, `endPosition` |
-| `tmTypingBurst` | `keyCount`, `duration`; never which keys |
+| `tmPageView` | `hostname`, `path` (no query or fragment), `referrerHostname` (optional) |
+| `tmClick` | `hostname`; `tag`, `id`, `name`, `class`, `type` (each optional); never text or values |
+| `tmScroll` | `hostname`, `direction` (`up`/`down`), `duration`, `startPosition`, `endPosition` |
+| `tmTypingBurst` | `hostname`, `keyCount`, `duration`; never which keys |
 | `tmTabActivated` | `tabId`; `hostname` or `restricted: true`; `previousTabId`, `previousDwellMs`, and `previousHostname` or `previousRestricted: true` (previous-tab fields omitted on the first activation) |
 | `tmTabClosed` | `tabId`; `hostname` or `restricted: true` |
 | `tmBrowserBlur`, `tmBrowserFocus` | Common fields only |
