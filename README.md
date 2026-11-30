@@ -8,10 +8,11 @@ them on a dashboard. It also serves a manual test page.
 Everything runs on your own computer. The collector uses only Node built-ins
 (no Express or other packages) and sends nothing anywhere else.
 
-> **Status:** design stage (Milestone 1). This repository was split out of the
-> extension repository (issue
-> [#8](https://github.com/neetaveigas/Trailmark--ChromeExten/issues/8)). The
-> server code, dashboard, test page and tests are written on day 3 of the plan.
+> **Status:** day 3 (issue
+> [#11](https://github.com/neetaveigas/Trailmark--ChromeExten/issues/11)):
+> the server, dashboard, test page and tests are in place. Running totals and
+> `GET /summary` are added on day 8 (issue
+> [#17](https://github.com/neetaveigas/Trailmark--ChromeExten/issues/17)).
 > The design is in the extension repository's
 > [DESIGN.md](https://github.com/neetaveigas/Trailmark--ChromeExten/blob/main/DESIGN.md).
 
@@ -26,6 +27,12 @@ npm start            # or: npm run collector
 ```
 
 The collector starts at <http://localhost:4317>. Stop it with `Ctrl+C`.
+
+- Dashboard: <http://localhost:4317/> (refreshes every 2 seconds)
+- Manual test page: <http://localhost:4317/test>
+
+It listens only on this computer's loopback addresses (`127.0.0.1` and, if
+available, `::1`), never on your network.
 
 Clone this repository **next to** the extension repository (same parent
 folder). The extension's own `npm run collector` then starts this collector
@@ -46,9 +53,10 @@ npm test
 | `POST /events` with invalid JSON, or missing `event`, `siteKey` or `collectedAt` | `400 Bad Request`; nothing stored |
 | `POST /events` with a body larger than 64 KB | `413 Payload Too Large`; nothing stored |
 | `GET /events` | Latest 200 events, newest first, as JSON |
-| `GET /summary` | Running totals of every stored event, as JSON (below) |
+| `GET /summary` | Running totals of every stored event, as JSON (below). **Planned for day 8 (#17)**; returns `404` until then. |
 | `GET /` | Dashboard: tables of the latest events and the totals |
 | `GET /test` | Manual test page: buttons, a long scroll area, a text field and a password field |
+| `GET /dashboard.js`, `/dashboard-format.js`, `/styles.css` | The dashboard's script and style files |
 | Anything else | `404 Not Found` |
 
 Error responses have a JSON body `{ "error": "<short reason>" }`.
@@ -59,10 +67,12 @@ Error responses have a JSON body `{ "error": "<short reason>" }`.
   reading your event log.
 - The dashboard page is fixed HTML. Its script fetches `/events` and
   `/summary` and builds the tables with `textContent`, never `innerHTML`.
-- The dashboard is served with `Content-Security-Policy: default-src 'self'`.
+- The dashboard and the test page are served with
+  `Content-Security-Policy: default-src 'self'`, so inline scripts and inline
+  event handlers cannot run.
 - Every response sets `X-Content-Type-Options: nosniff`.
 
-`GET /summary` example:
+`GET /summary` example (day 8):
 
 ```json
 {
@@ -76,6 +86,18 @@ Error responses have a JSON body `{ "error": "<short reason>" }`.
 The totals count every event received since the collector started, not just
 the latest 200. Events and totals are kept in memory and reset when the
 collector restarts.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `server.js` | HTTP routes, the `415`/`400`/`413` checks, and the in-memory list of the latest 200 events |
+| `public/dashboard.html` | Static dashboard page (no event data inside) |
+| `public/dashboard.js` | Runs in the browser: fetches `/events` and builds the table with `textContent` |
+| `public/dashboard-format.js` | Pure `toRowCells(event)`: turns one event into the plain strings of one table row |
+| `public/test-page.html` | Manual test page |
+| `public/styles.css` | Styles for both pages |
+| `test/` | `npm test`: routes and status codes, headers, dashboard formatting, contract examples |
 
 ## Event fields the collector expects
 

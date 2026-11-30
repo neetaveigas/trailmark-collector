@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Trailmark collector</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header>
+      <h1>Trailmark collector</h1>
+      <p>Events received from the Trailmark extension. This page refreshes every 2 seconds.
+        <a href="/test">Open the test page</a></p>
+    </header>
+    <main>
+      <p id="status" role="status">Loading events…</p>
+      <div class="table-wrap">
+        <table>
+          <thead id="event-head"></thead>
+          <tbody id="event-rows"></tbody>
+        </table>
+      </div>
+    </main>
+    <script src="/dashboard-format.js"></script>
+    <script src="/dashboard.js"></script>
+  </body>
+</html>

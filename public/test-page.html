@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Trailmark test page</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <header>
+      <h1>Trailmark test page</h1>
+      <p>Use this page to check the extension by hand. Add <code>localhost</code> to
+        <code>allowedDomains</code>, build and load the extension, then click, scroll and type here.
+        Events appear on the <a href="/">dashboard</a>.</p>
+    </header>
+    <main>
+      <section>
+        <h2>Buttons</h2>
+        <p>Each click should send one <code>tmClick</code> with the tag, id, name, class and type, never the text.</p>
+        <div class="row">
+          <button type="button" id="primary-button" name="primary" class="btn primary">Primary button</button>
+          <button type="submit" id="submit-button" name="save" class="btn">Submit button</button>
+          <a href="#links" id="test-link" class="link">A link</a>
+        </div>
+      </section>
+
+      <section>
+        <h2>Text field</h2>
+        <p>Typing should send <code>tmTypingBurst</code> events with a key count only, never the keys.</p>
+        <label>Name <input type="text" id="name-field" name="name" autocomplete="off"></label>
+      </section>
+
+      <section>
+        <h2>Password field</h2>
+        <p>Nothing at all should be recorded from this field: no clicks, no typing.</p>
+        <label>Password <input type="password" id="password-field" name="password" autocomplete="off"></label>
+      </section>
+
+      <section>
+        <h2 id="links">Long scroll area</h2>
+        <p>Scrolling should send one <code>tmScroll</code> per scroll, not one per small movement.</p>
+        <div class="scroll-area" id="scroll-area" tabindex="0">
+          <p>Scroll down inside this box and on the page.</p>
+          <p class="spacer">Keep scrolling…</p>
+          <p class="spacer">Keep scrolling…</p>
+          <p class="spacer">Keep scrolling…</p>
+          <p class="spacer">End of the scroll area.</p>
+        </div>
+      </section>
+
+      <div class="page-spacer" aria-hidden="true"></div>
+      <p>End of the page.</p>
+    </main>
+  </body>
+</html>
