@@ -2,8 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const { startCollector, request, postEvent, getEvents, validEvent } = require('./helpers.js');
-const { mediaType, validateEvent } = require('../server.js');
+const { mediaType, isAllowedHost, validateEvent } = require('../server.js');
 
 const CORS_HEADERS = [
   'access-control-allow-origin',
@@ -244,4 +245,142 @@ test('validateEvent checks only event, siteKey and collectedAt', () => {
   assert.match(validateEvent({ event: 'x', collectedAt: '2026-11-30T09:00:00Z' }), /"siteKey"/);
   assert.match(validateEvent({ event: 'x', siteKey: 'k', collectedAt: '2026-11-30' }), /"collectedAt"/);
   assert.match(validateEvent([]), /one JSON object/);
+});
+
+// ---- Host header check: DNS rebinding (Issue #11 review) ----
+
+test('GET /events with Host: evil.example gets 403 and no event data', async (t) => {
+  const { port } = await startCollector(t);
+  await postEvent(port, validEvent({ hostname: 'private-site.example', path: '/secret' }));
+
+  const response = await request(port, { path: '/events', host: `evil.example:${port}` });
+  assert.equal(response.status, 403);
+  assert.deepEqual(JSON.parse(response.text), { error: 'unexpected Host header' });
+  assert.ok(!response.text.includes('private-site'), 'no event data in the response');
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assertNoCors(response);
+});
+
+test('POST /events with Host: evil.example and a valid JSON event gets 403 and stores nothing', async (t) => {
+  const { port } = await startCollector(t);
+
+  const response = await request(port, {
+    method: 'POST',
+    path: '/events',
+    host: `evil.example:${port}`,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(validEvent()),
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(JSON.parse(response.text), { error: 'unexpected Host header' });
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assertNoCors(response);
+  assert.deepEqual(await getEvents(port), []);
+});
+
+test('the three allowed hosts still work for posting and reading', async (t) => {
+  const { port } = await startCollector(t);
+  const hosts = [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`];
+
+  for (const host of hosts) {
+    const posted = await request(port, {
+      method: 'POST',
+      path: '/events',
+      host,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(validEvent({ via: host })),
+    });
+    assert.equal(posted.status, 204, host);
+
+    for (const path of ['/', '/test', '/events']) {
+      assert.equal((await request(port, { path, host })).status, 200, `${host} ${path}`);
+    }
+  }
+  assert.deepEqual((await getEvents(port)).map((event) => event.via), [...hosts].reverse());
+});
+
+test('allowed hosts are matched without regard to letter case', async (t) => {
+  const { port } = await startCollector(t);
+  assert.equal((await request(port, { path: '/events', host: `LocalHost:${port}` })).status, 200);
+});
+
+for (const [label, options] of [
+  ['a missing Host', { noHost: true }],
+  ['Host with no port', { host: 'localhost' }],
+  ['Host with a different port', { host: 'localhost:9999' }],
+  ['a subdomain of localhost', { host: 'evil.localhost:PORT' }],
+  ['localhost as part of another name', { host: 'localhost.evil.example:PORT' }],
+  ['another loopback address', { host: '127.0.0.2:PORT' }],
+]) {
+  test(`${label} gets 403 for GET and POST, and nothing is stored`, async (t) => {
+    const { port } = await startCollector(t);
+    const extra = { ...options };
+    if (typeof extra.host === 'string') {
+      extra.host = extra.host.replace('PORT', String(port));
+    }
+
+    const read = await request(port, { path: '/events', ...extra });
+    assert.equal(read.status, 403);
+    assert.equal(read.headers['x-content-type-options'], 'nosniff');
+    assertNoCors(read);
+
+    const posted = await request(port, {
+      method: 'POST',
+      path: '/events',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(validEvent()),
+      ...extra,
+    });
+    assert.equal(posted.status, 403);
+    assert.deepEqual(await getEvents(port), []);
+  });
+}
+
+test('an empty Host gets 403 and no event data', async (t) => {
+  // Node's own HTTP client replaces an empty Host with its default, so this
+  // request is written by hand on a plain socket.
+  const { port } = await startCollector(t);
+  await postEvent(port, validEvent({ hostname: 'private-site.example' }));
+
+  const raw = await new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => {
+      socket.write('GET /events HTTP/1.1\r\nHost: \r\nConnection: close\r\n\r\n');
+    });
+    let text = '';
+    socket.on('data', (chunk) => {
+      text += chunk;
+    });
+    socket.on('end', () => resolve(text));
+    socket.on('error', reject);
+  });
+  assert.match(raw, /^HTTP\/1\.1 403 /);
+  assert.ok(raw.includes('unexpected Host header'));
+  assert.ok(!raw.includes('private-site'));
+});
+
+test('the Host check comes first: a bad Host gets 403 even for a non-JSON post or an unknown path', async (t) => {
+  const { port } = await startCollector(t);
+  const host = `evil.example:${port}`;
+  const plain = await request(port, {
+    method: 'POST',
+    path: '/events',
+    host,
+    headers: { 'Content-Type': 'text/plain' },
+    body: '{}',
+  });
+  assert.equal(plain.status, 403);
+  assert.equal((await request(port, { path: '/nothing-here', host })).status, 403);
+  assert.equal((await request(port, { path: '/', host })).status, 403);
+});
+
+test('isAllowedHost accepts only the three names on the given port', () => {
+  assert.equal(isAllowedHost('localhost:4317', 4317), true);
+  assert.equal(isAllowedHost('127.0.0.1:4317', 4317), true);
+  assert.equal(isAllowedHost('[::1]:4317', 4317), true);
+  assert.equal(isAllowedHost('LOCALHOST:4317', 4317), true);
+  assert.equal(isAllowedHost('localhost:4318', 4317), false);
+  assert.equal(isAllowedHost('localhost', 4317), false);
+  assert.equal(isAllowedHost('evil.example:4317', 4317), false);
+  assert.equal(isAllowedHost('::1:4317', 4317), false);
+  assert.equal(isAllowedHost(undefined, 4317), false);
 });

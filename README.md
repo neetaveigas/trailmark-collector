@@ -57,11 +57,18 @@ npm test
 | `GET /` | Dashboard: tables of the latest events and the totals |
 | `GET /test` | Manual test page: buttons, a long scroll area, a text field and a password field |
 | `GET /dashboard.js`, `/dashboard-format.js`, `/styles.css` | The dashboard's script and style files |
+| Any request whose `Host` is not `localhost:4317`, `127.0.0.1:4317` or `[::1]:4317` (or has no `Host`) | `403 Forbidden`; checked before anything else, nothing read or stored |
 | Anything else | `404 Not Found` |
 
 Error responses have a JSON body `{ "error": "<short reason>" }`.
 
 **Security rules:**
+- Every request must use the collector's own address: the `Host` header must
+  be `localhost:4317`, `127.0.0.1:4317` or `[::1]:4317`. Anything else,
+  including a missing `Host`, gets `403` with
+  `{ "error": "unexpected Host header" }` and nothing is read or stored. This
+  stops *DNS rebinding*, where another website points its own name at
+  `127.0.0.1` to reach the collector as if it were its own site.
 - No response sends CORS headers. That, plus the `application/json`-only
   rule for `POST /events`, stops other websites from posting fake events or
   reading your event log.

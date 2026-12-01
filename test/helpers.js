@@ -8,7 +8,7 @@ const { createCollector } = require('../server.js');
 /** Starts a fresh collector on a free port. Stopped automatically after the test. */
 async function startCollector(t, options) {
   const collector = createCollector(options);
-  const server = http.createServer(collector.handler);
+  const server = http.createServer({ requireHostHeader: false }, collector.handler);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const { port } = server.address();
@@ -19,9 +19,13 @@ async function startCollector(t, options) {
  * Sends one request with full control over the headers (fetch always adds a
  * Content-Type for string bodies, so it cannot send "no Content-Type").
  */
-function request(port, { method = 'GET', path = '/', headers = {}, body } = {}) {
+function request(port, { method = 'GET', path = '/', headers = {}, body, host, noHost = false } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
+    // By default Node sends "Host: 127.0.0.1:<port>", which the collector
+    // accepts. `host` sends a different Host value; `noHost` sends none.
+    const allHeaders = host === undefined ? headers : { ...headers, Host: host };
+    const options = { host: '127.0.0.1', port, method, path, headers: allHeaders, setHost: !noHost };
+    const req = http.request(options, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {

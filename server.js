@@ -10,6 +10,10 @@
  * interface), section 3 (dashboard rendering), section 6 (the 415 rule).
  *
  * Security rules:
+ * - Every request must have a Host header of localhost, 127.0.0.1 or [::1]
+ *   on the collector's port; anything else gets 403. This blocks DNS
+ *   rebinding, where another website points its own name at 127.0.0.1
+ *   (Issue #11 review).
  * - No response sends CORS headers, and POST /events accepts only
  *   application/json (415 otherwise), so other websites cannot post fake
  *   events or read the event log (Issue #4).
@@ -38,6 +42,9 @@ const STATIC_FILES = {
   '/styles.css': { file: 'styles.css', type: 'text/css; charset=utf-8' },
 };
 
+/** Hostnames a real request can use; the port must be the collector's own. */
+const ALLOWED_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]'];
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 
 /** Media type of a Content-Type header, without parameters, lowercase ('' if missing). */
@@ -50,6 +57,20 @@ function mediaType(contentType) {
 
 function isIsoDate(value) {
   return typeof value === 'string' && ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/**
+ * DNS rebinding defence: true only for Host values the collector itself is
+ * reached by, such as "localhost:4317". The port must match the port the
+ * request arrived on, so a collector started on another port (as in the
+ * tests) accepts its own port only. Letter case is ignored.
+ */
+function isAllowedHost(hostHeader, port) {
+  if (typeof hostHeader !== 'string') {
+    return false;
+  }
+  const value = hostHeader.trim().toLowerCase();
+  return ALLOWED_HOSTNAMES.some((name) => value === `${name}:${port}`);
 }
 
 function isNonEmptyString(value) {
@@ -183,6 +204,15 @@ function createCollector({ maxEvents = MAX_EVENTS, maxBodyBytes = MAX_BODY_BYTES
   }
 
   function handler(req, res) {
+    // Checked before anything else (Issue #11 review): a page on another
+    // website that has pointed its own name at 127.0.0.1 sends its own name
+    // in Host, so it is refused before any data is read or returned.
+    if (!isAllowedHost(req.headers.host, req.socket.localPort)) {
+      req.resume();
+      sendError(res, 403, 'unexpected Host header', { Connection: 'close' });
+      return;
+    }
+
     const pathname = new URL(req.url, 'http://localhost').pathname;
 
     if (pathname === '/events' && req.method === 'POST') {
@@ -218,7 +248,9 @@ function start({ port = PORT } = {}) {
   let started = 0;
 
   for (const host of hosts) {
-    const server = http.createServer(handler);
+    // requireHostHeader: false lets handler() answer a missing Host with 403
+    // itself, the same as a wrong one.
+    const server = http.createServer({ requireHostHeader: false }, handler);
     server.on('error', (error) => {
       if (host === '::1' && (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT')) {
         return; // no IPv6 loopback on this computer; 127.0.0.1 is enough
@@ -252,7 +284,9 @@ module.exports = {
   PORT,
   MAX_EVENTS,
   MAX_BODY_BYTES,
+  ALLOWED_HOSTNAMES,
   mediaType,
+  isAllowedHost,
   validateEvent,
   createCollector,
   start,
